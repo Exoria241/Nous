@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Notre carte du monde 💞</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+html,body{height:100%;margin:0;font-family:-apple-system,system-ui,sans-serif}
+#map{position:absolute;inset:0}
+#bar{position:absolute;z-index:1000;top:10px;left:10px;right:10px;display:flex;gap:6px}
+#bar input{flex:1;min-width:0;padding:10px 12px;border:0;border-radius:12px;font-size:16px;box-shadow:0 2px 8px #0004}
+#bar button{border:0;border-radius:12px;padding:10px 12px;background:#e0436b;color:#fff;font-weight:600;box-shadow:0 2px 8px #0004}
+.pin{font-size:28px;filter:drop-shadow(0 2px 3px #0006);text-align:center}
+.pop{display:flex;flex-direction:column;gap:6px;min-width:200px}
+.pop input,.pop textarea,.pop select{font:inherit;font-size:15px;padding:6px;border:1px solid #ccc;border-radius:8px;width:100%;box-sizing:border-box}
+.pop button{border:0;border-radius:8px;padding:8px;background:#e0436b;color:#fff;font-weight:600}
+.pop button.d{background:#999}
+</style></head><body>
+<div id="map"></div>
+<div id="bar">
+ <input id="q" placeholder="Chercher un lieu (ville, resto…)" enterkeyhint="search">
+ <button id="go">🔍</button><button id="exp" title="Exporter">⬇️</button><button id="imp" title="Importer">⬆️</button>
+</div>
+<input type="file" id="file" accept=".json" hidden>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const KEY="notre-carte-places";
+const EMOJIS=["💘","📍","⭐","🍽️","✈️","🏠","🎯","🎉"];
+let places=[], markers={};
+const map=L.map("map",{worldCopyJump:true}).setView([30,10],2);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(places))}catch(e){}}
+function icon(e){return L.divIcon({className:"pin",html:e||"📍",iconSize:[34,34],iconAnchor:[17,30],popupAnchor:[0,-26]})}
+
+function popup(p){
+ const d=document.createElement("div");d.className="pop";
+ const sel=document.createElement("select");
+ EMOJIS.forEach(e=>{const o=document.createElement("option");o.textContent=e;sel.appendChild(o)});sel.value=p.emoji||"📍";
+ const t=document.createElement("input");t.placeholder="Nom du lieu";t.value=p.title||"";
+ const dt=document.createElement("input");dt.type="date";dt.value=p.date||"";
+ const ds=document.createElement("textarea");ds.placeholder="Description, souvenir…";ds.rows=3;ds.value=p.desc||"";
+ const s=document.createElement("button");s.textContent="Enregistrer";
+ const x=document.createElement("button");x.textContent="Supprimer";x.className="d";
+ s.onclick=()=>{Object.assign(p,{emoji:sel.value,title:t.value,date:dt.value,desc:ds.value});save();draw(p.id);markers[p.id].closePopup()};
+ x.onclick=()=>{if(!confirm("Supprimer ce lieu ?"))return;places=places.filter(a=>a.id!==p.id);map.removeLayer(markers[p.id]);delete markers[p.id];save()};
+ d.append(sel,t,dt,ds,s,x);return d;
+}
+function draw(id){
+ const p=places.find(a=>a.id===id);if(markers[id])map.removeLayer(markers[id]);
+ const m=L.marker([p.lat,p.lng],{icon:icon(p.emoji),title:p.title}).addTo(map);
+ m.bindPopup(()=>popup(p));markers[id]=m;return m;
+}
+function add(lat,lng,title){
+ const p={id:"p"+Date.now(),lat,lng,title:title||"",desc:"",date:"",emoji:"📍"};
+ places.push(p);save();draw(p.id).openPopup();
+}
+function load(list){Object.values(markers).forEach(m=>map.removeLayer(m));markers={};places=list;places.forEach(p=>draw(p.id));save()}
+
+map.on("click",e=>add(e.latlng.lat,e.latlng.lng));
+
+async function search(){
+ const q=document.getElementById("q").value.trim();if(!q)return;
+ try{
+  const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q="+encodeURIComponent(q));
+  const j=await r.json();if(!j.length){alert("Lieu introuvable");return}
+  const lat=+j[0].lat,lng=+j[0].lon;map.setView([lat,lng],13);add(lat,lng,q);
+ }catch(e){alert("Recherche impossible pour le moment")}
+}
+go.onclick=search;q.onkeydown=e=>{if(e.key==="Enter")search()};
+
+exp.onclick=()=>{
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(places,null,2)],{type:"application/json"}));
+ a.download="places.json";a.click();
+};
+imp.onclick=()=>file.click();
+file.onchange=async()=>{try{load(JSON.parse(await file.files[0].text()))}catch(e){alert("Fichier invalide")}};
+
+(async()=>{
+ let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){}
+ if(saved&&saved.length){load(saved);return}
+ try{const r=await fetch("places.json");if(r.ok)load(await r.json())}catch(e){}
+})();
+</script></body></html>
